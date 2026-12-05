@@ -45,9 +45,17 @@ public final class DrainGroupFluidRenderer {
         float max = min + (12 / 16f);
         float yOffset = (7 / 16f) * levelValue;
 
+        // Where the well walls are opened the liquid surface continues into the neighbouring
+        // drain, otherwise the 2px rim on each side leaves a visible gap at the junction.
+        BlockPos pos = be.getBlockPos();
+        float x0 = positions.contains(pos.west()) ? 0f : min;
+        float x1 = positions.contains(pos.east()) ? 1f : max;
+        float z0 = positions.contains(pos.north()) ? 0f : min;
+        float z1 = positions.contains(pos.south()) ? 1f : max;
+
         ms.pushPose();
         ms.translate(0, yOffset, 0);
-        NeoForgeCatnipServices.FLUID_RENDERER.renderFluidBox(fluid, min, yMin - yOffset, min, max, yMin, max,
+        NeoForgeCatnipServices.FLUID_RENDERER.renderFluidBox(fluid, x0, yMin - yOffset, z0, x1, yMin, z1,
                 buffer, ms, light, false, false);
         ms.popPose();
     }
