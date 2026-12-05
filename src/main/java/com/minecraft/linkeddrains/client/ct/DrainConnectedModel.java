@@ -48,12 +48,28 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 	private static final ResourceLocation NET =
 		ResourceLocation.fromNamespaceAndPath("linked_drains", "block/item_drain_net");
 
+	/**
+	 * 开发用开关：为 {@code true} 时不渲染顶部网格材质，方便观察内井与内部连接模型。
+	 * 发布前记得改回 {@code false}。
+	 */
+	public static final boolean HIDE_NET = false;
+
 	private static final ResourceLocation VANILLA_SIDE =
 		ResourceLocation.fromNamespaceAndPath("linked_drains", "block/item_drain_side_vanilla");
 	private static final ResourceLocation VANILLA_TOP =
 		ResourceLocation.fromNamespaceAndPath("create", "block/item_drain_top");
 	private static final ResourceLocation VANILLA_BOTTOM =
 		ResourceLocation.fromNamespaceAndPath("create", "block/copper_underside");
+
+	/** Create's own texture used on the inside walls of the well. */
+	private static final ResourceLocation INNER =
+		ResourceLocation.fromNamespaceAndPath("create", "block/item_drain_side");
+	/** Create's pump texture used on the floor of the well. */
+	private static final ResourceLocation PUMP =
+		ResourceLocation.fromNamespaceAndPath("create", "block/pump");
+	/** Same connected sheet as the outer walls, used for the inside walls of the well. */
+	private static final ResourceLocation SIDE_INNER =
+		ResourceLocation.fromNamespaceAndPath("linked_drains", "block/item_drain_side_inner");
 
 	public DrainConnectedModel(BakedModel originalModel) {
 		super(originalModel);
@@ -69,6 +85,7 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 		int frame = 0;
 		int bottom = 0;
 		int sides = 0;
+		int openSides = 0;
 		boolean connected = false;
 
 		BlockEntity be = world.getBlockEntity(pos);
@@ -76,6 +93,14 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 			Set<BlockPos> group = new HashSet<>(DrainConnectionHandler.getGroupPositions(drain));
 			connected = group.size() > 1;
 			if (connected) {
+				for (Direction face : Direction.Plane.HORIZONTAL) {
+					// The well wall and the outer shell face are both removed towards a linked
+					// neighbour, so the two wells become one open shaft.
+					if (group.contains(pos.relative(face))) {
+						openSides |= 1 << face.get3DDataValue();
+					}
+				}
+
 				DrainCTBehaviour behaviour = new DrainCTBehaviour(group);
 
 				ConnectedTextureBehaviour.CTContext up = behaviour.buildContext(world, pos, state, Direction.UP,
@@ -98,7 +123,7 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 
 		int meshX = Math.floorMod(pos.getX(), 3);
 		int meshZ = Math.floorMod(pos.getZ(), 3);
-		return new Indices(connected, frame, bottom, sides, meshX, meshZ);
+		return new Indices(connected, frame, bottom, sides, openSides, meshX, meshZ);
 	}
 
 	/**
@@ -182,6 +207,65 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 				continue;
 			}
 
+			// Create's own well walls are only used while the drain stands on its own.
+			if (sprite.equals(INNER)) {
+				if (!connected) {
+					result.add(quad);
+				}
+				continue;
+			}
+
+			// Create's well floor (pump) is only part of the standalone look; connected drains
+			// use the outer bottom sheet for the well floor as well.
+			if (sprite.equals(PUMP)) {
+				if (!connected) {
+					result.add(quad);
+				}
+				continue;
+			}
+
+			// Inside walls of the well use the very same connected sheet as the outer walls:
+			// the wall facing a linked neighbour is dropped, otherwise the seam tile is picked
+			// exactly like the outer face of that side. The inner well element is declared with
+			// inverted X/Z coordinates, so its quad direction points away from the wall's side.
+			if (sprite.equals(SIDE_INNER)) {
+				if (!connected) {
+					continue;
+				}
+				int wallSide = quad.getDirection()
+					.getOpposite()
+					.get3DDataValue();
+				boolean open = (indices.openSides() & (1 << wallSide)) != 0;
+				// Each wall is split into three 2px / 12px / 2px segments. The two outer
+				// segments stay in place even when the wall opens, forming the door posts so no
+				// corner is left empty; only the middle 12px span disappears.
+				int[] vertexData = quad.getVertices();
+				float minU = Float.MAX_VALUE;
+				float maxU = -Float.MAX_VALUE;
+				for (int v = 0; v < 4; v++) {
+					float u = Float.intBitsToFloat(vertexData[v * 8 + 4]);
+					minU = Math.min(minU, u);
+					maxU = Math.max(maxU, u);
+				}
+				float su0 = quad.getSprite()
+					.getU0();
+				float su1 = quad.getSprite()
+					.getU1();
+				float width = (su1 - su0) <= 0.0f ? 0.0f : (maxU - minU) / (su1 - su0);
+				if (open && width > 0.6f) {
+					continue;
+				}
+				int index = (indices.sides() >> (wallSide * 2)) & 3;
+				// The well is seen from the inside, so its left/right seam tiles are mirrored.
+				if (index == 1) {
+					index = 3;
+				} else if (index == 3) {
+					index = 1;
+				}
+				result.add(shift(quad, index, 0, 4, 1));
+				continue;
+			}
+
 			// Connected parts are only rendered once the drain belongs to a group.
 			if (!sprite.equals(SIDE) && !sprite.equals(FRAME) && !sprite.equals(BOTTOM) && !sprite.equals(NET)) {
 				result.add(quad);
@@ -191,16 +275,27 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 				continue;
 			}
 
+			// Debug switch: hide the top mesh so the inner well / connecting model is visible.
+			if (HIDE_NET && sprite.equals(NET)) {
+				continue;
+			}
+
 			if (sprite.equals(SIDE)) {
-				int index = (indices.sides() >> (quad.getDirection()
-					.get3DDataValue() * 2)) & 3;
+				int direction = quad.getDirection().get3DDataValue();
+				if ((indices.openSides() & (1 << direction)) != 0) {
+					// Junction face: hidden by the neighbour anyway, and it would block the shaft.
+					continue;
+				}
+				int index = (indices.sides() >> (direction * 2)) & 3;
 				// 64x16 sheet: four tiles in a row
 				result.add(shift(quad, index, 0, 4, 1));
 			} else if (sprite.equals(FRAME)) {
 				int index = indices.frame();
 				result.add(shift(quad, index % 8, index / 8, 8, 8));
 			} else if (sprite.equals(BOTTOM)) {
-				int index = indices.bottom();
+				// The well floor is seen from the same direction as the top frame, so reuse the
+				// frame's mask; the DOWN context is rotated 90 degrees and would turn seams.
+				int index = indices.frame();
 				result.add(shift(quad, index % 8, index / 8, 8, 8));
 			} else {
 				int index = indices.meshX() + 3 * indices.meshZ();
@@ -237,6 +332,6 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 		return copy;
 	}
 
-	private record Indices(boolean connected, int frame, int bottom, int sides, int meshX, int meshZ) {
+	private record Indices(boolean connected, int frame, int bottom, int sides, int openSides, int meshX, int meshZ) {
 	}
 }
