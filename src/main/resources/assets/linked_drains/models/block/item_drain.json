@@ -1,0 +1,66 @@
+{
+  "credit": "Made with Blockbench",
+  "parent": "block/block",
+  "textures": {
+    "particle": "linked_drains:block/item_drain_side_connected",
+    "side": "linked_drains:block/item_drain_side_connected",
+    "bottom": "linked_drains:block/item_drain_bottom_connected",
+    "frame": "linked_drains:block/item_drain_frame_connected",
+    "net": "linked_drains:block/item_drain_net",
+    "side_vanilla": "linked_drains:block/item_drain_side_vanilla",
+    "top_vanilla": "create:block/item_drain_top",
+    "bottom_vanilla": "create:block/copper_underside",
+    "inner": "create:block/item_drain_side",
+    "pump": "create:block/pump"
+  },
+  "elements": [
+    {
+      "from": [0, 0, 0],
+      "to": [16, 13, 16],
+      "faces": {
+        "north": {"uv": [0, 3, 16, 16], "texture": "#side"},
+        "east": {"uv": [0, 3, 16, 16], "texture": "#side"},
+        "south": {"uv": [0, 3, 16, 16], "texture": "#side"},
+        "west": {"uv": [0, 3, 16, 16], "texture": "#side"},
+        "down": {"uv": [0, 0, 16, 16], "texture": "#bottom"}
+      }
+    },
+    {
+      "from": [0, 0, 0],
+      "to": [16, 13, 16],
+      "faces": {
+        "north": {"uv": [0, 3, 16, 16], "texture": "#side_vanilla"},
+        "east": {"uv": [0, 3, 16, 16], "texture": "#side_vanilla"},
+        "south": {"uv": [0, 3, 16, 16], "texture": "#side_vanilla"},
+        "west": {"uv": [0, 3, 16, 16], "texture": "#side_vanilla"},
+        "up": {"uv": [0, 0, 16, 16], "texture": "#top_vanilla"},
+        "down": {"uv": [0, 0, 16, 16], "texture": "#bottom_vanilla"}
+      }
+    },
+    {
+      "from": [0, 13, 0],
+      "to": [16, 13, 16],
+      "faces": {
+        "up": {"uv": [0, 0, 16, 16], "texture": "#frame"}
+      }
+    },
+    {
+      "from": [0, 12.998, 0],
+      "to": [16, 12.999, 16],
+      "faces": {
+        "up": {"uv": [0, 0, 16, 16], "texture": "#net"}
+      }
+    },
+    {
+      "from": [14, 5, 2],
+      "to": [2, 13, 14],
+      "faces": {
+        "north": {"uv": [2, 3, 14, 11], "texture": "#inner"},
+        "east": {"uv": [2, 3, 14, 11], "texture": "#inner"},
+        "south": {"uv": [2, 3, 14, 11], "texture": "#inner"},
+        "west": {"uv": [2, 3, 14, 11], "texture": "#inner"},
+        "down": {"uv": [0, 0, 6, 6], "texture": "#pump"}
+      }
+    }
+  ]
+}

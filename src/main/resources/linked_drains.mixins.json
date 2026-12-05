@@ -10,7 +10,8 @@
   ],
   "client": [
     "EdgeInteractionRendererMixin",
-    "ItemDrainRendererMixin"
+    "ItemDrainRendererMixin",
+    "SmartBlockEntityMixin"
   ],
   "injectors": {
     "defaultRequire": 1
