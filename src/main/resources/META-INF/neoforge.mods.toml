@@ -33,3 +33,7 @@ type="required"
 versionRange="[6.0.10,)"
 ordering="AFTER"
 side="BOTH"
+
+# 分液池连接逻辑（mixin）
+[[mixins]]
+config="linked_drains.mixins.json"
