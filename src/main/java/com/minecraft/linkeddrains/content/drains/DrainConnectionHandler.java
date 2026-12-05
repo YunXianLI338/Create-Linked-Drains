@@ -64,6 +64,27 @@ public class DrainConnectionHandler {
                 positions.add(controllerPos1.offset(offset));
             }
 
+            // Fluid to keep the level constant across both new groups after the split.
+            FluidStack parentFluid = getGroupFluid(world, new ArrayList<>(positions));
+            int parentAmount = 0;
+            int parentCapacity = 0;
+            for (BlockPos memberPos : positions) {
+                if (!(world.getBlockEntity(memberPos) instanceof ItemDrainBlockEntity member)) {
+                    continue;
+                }
+                SmartFluidTankBehaviour memberTank = member.getBehaviour(SmartFluidTankBehaviour.TYPE);
+                if (memberTank == null) {
+                    continue;
+                }
+                SmartFluidTank primary = memberTank.getPrimaryHandler();
+                parentCapacity += primary.getTankCapacity(0);
+                FluidStack memberFluid = primary.getFluid();
+                if (!memberFluid.isEmpty() && !parentFluid.isEmpty()
+                        && memberFluid.getFluid() == parentFluid.getFluid()) {
+                    parentAmount += memberFluid.getAmount();
+                }
+            }
+
             List<BlockPos> frontier = new ArrayList<>();
             List<BlockPos> splitGroup = new ArrayList<>();
             frontier.add(pos2);
@@ -83,6 +104,10 @@ public class DrainConnectionHandler {
 
             initAndAddAll(world, drain1, positions);
             initAndAddAll(world, drain2, splitGroup);
+
+            distributeFluid(world, drain1, parentFluid, parentAmount, parentCapacity);
+            distributeFluid(world, drain2, parentFluid, parentAmount, parentCapacity);
+
             connectivityChanged(drain1);
             connectivityChanged(drain2);
             return;
@@ -96,6 +121,12 @@ public class DrainConnectionHandler {
             drain2 = getDrain(world, controllerPos2);
         }
         if (drain1 == null || drain2 == null) {
+            return;
+        }
+        FluidStack fluid1 = getGroupFluid(world, getGroupPositions(drain1));
+        FluidStack fluid2 = getGroupFluid(world, getGroupPositions(drain2));
+        if (!fluid1.isEmpty() && !fluid2.isEmpty() && fluid1.getFluid() != fluid2.getFluid()) {
+            // Drains holding different fluids cannot share one tank.
             return;
         }
         connectControllers(world, drain1, drain2);
@@ -187,6 +218,48 @@ public class DrainConnectionHandler {
         drain.setChanged();
         drain.sendData();
         drain.invalidateCapabilities();
+    }
+
+    /**
+     * Pours the parent group's fluid into one side of a split, scaled by that side's capacity so
+     * the fluid level stays the same on both sides.
+     */
+    private static void distributeFluid(Level world, ItemDrainBlockEntity controller, FluidStack fluid,
+            int totalAmount, int totalCapacity) {
+        if (fluid.isEmpty() || totalAmount <= 0 || totalCapacity <= 0) {
+            return;
+        }
+        List<SmartFluidTank> tanks = new ArrayList<>();
+        int capacity = 0;
+        for (BlockPos pos : getGroupPositions(controller)) {
+            if (!(world.getBlockEntity(pos) instanceof ItemDrainBlockEntity drain)) {
+                continue;
+            }
+            SmartFluidTankBehaviour tankBehaviour = drain.getBehaviour(SmartFluidTankBehaviour.TYPE);
+            if (tankBehaviour == null) {
+                continue;
+            }
+            SmartFluidTank primary = tankBehaviour.getPrimaryHandler();
+            tanks.add(primary);
+            capacity += primary.getTankCapacity(0);
+        }
+        if (tanks.isEmpty() || capacity <= 0) {
+            return;
+        }
+        int target = (int) Math.round((double) totalAmount * capacity / totalCapacity);
+        target = Math.min(target, capacity);
+        for (SmartFluidTank tank : tanks) {
+            tank.setFluid(FluidStack.EMPTY);
+        }
+        int remaining = target;
+        for (SmartFluidTank tank : tanks) {
+            if (remaining <= 0) {
+                break;
+            }
+            int amount = Math.min(tank.getTankCapacity(0), remaining);
+            tank.setFluid(new FluidStack(fluid.getFluid(), amount));
+            remaining -= amount;
+        }
     }
 
     private static ItemDrainBlockEntity getDrain(Level world, BlockPos pos) {

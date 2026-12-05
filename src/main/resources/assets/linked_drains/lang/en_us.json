@@ -1,0 +1,5 @@
+{
+  "linked_drains.tooltip.drain": "Item Drain",
+  "linked_drains.tooltip.click_to_connect": "Click to link adjacent drains",
+  "linked_drains.tooltip.click_to_disconnect": "Click to unlink adjacent drains"
+}

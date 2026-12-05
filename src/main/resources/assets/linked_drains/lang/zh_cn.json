@@ -1,0 +1,5 @@
+{
+  "linked_drains.tooltip.drain": "分液池",
+  "linked_drains.tooltip.click_to_connect": "点击连接相邻分液池",
+  "linked_drains.tooltip.click_to_disconnect": "点击断开相邻分液池"
+}

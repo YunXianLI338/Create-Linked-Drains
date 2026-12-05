@@ -71,6 +71,17 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 	private static final ResourceLocation SIDE_INNER =
 		ResourceLocation.fromNamespaceAndPath("linked_drains", "block/item_drain_side_inner");
 
+	/**
+	 * Corner bits of {@link Indices#cornerPosts()}. A 2px door post segment is only kept at a
+	 * corner whose surrounding 2x2 block cells all belong to the same drain group, i.e. a real
+	 * 4-way (cross / 2x2 square) junction. Straight runs, L-shaped corners and diagonal groups
+	 * have no such corner and must not draw posts there.
+	 */
+	private static final int CORNER_NORTH_EAST = 1;
+	private static final int CORNER_NORTH_WEST = 1 << 1;
+	private static final int CORNER_SOUTH_EAST = 1 << 2;
+	private static final int CORNER_SOUTH_WEST = 1 << 3;
+
 	public DrainConnectedModel(BakedModel originalModel) {
 		super(originalModel);
 	}
@@ -86,6 +97,7 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 		int bottom = 0;
 		int sides = 0;
 		int openSides = 0;
+		int cornerPosts = 0;
 		boolean connected = false;
 
 		BlockEntity be = world.getBlockEntity(pos);
@@ -118,12 +130,28 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 					// Tiles: 0 = no connection, 1 = right connected, 2 = both, 3 = left connected.
 					sides |= sideIndex(world, pos, group, face) << (face.get3DDataValue() * 2);
 				}
+
+				// Whether each block corner is a real junction, i.e. the three other cells of
+				// the 2x2 square around it also belong to this group. Door posts are only kept
+				// at such corners; everywhere else the corner stays empty.
+				if (hasOuterCorner(group, pos, Direction.EAST, Direction.NORTH)) {
+					cornerPosts |= CORNER_NORTH_EAST;
+				}
+				if (hasOuterCorner(group, pos, Direction.WEST, Direction.NORTH)) {
+					cornerPosts |= CORNER_NORTH_WEST;
+				}
+				if (hasOuterCorner(group, pos, Direction.EAST, Direction.SOUTH)) {
+					cornerPosts |= CORNER_SOUTH_EAST;
+				}
+				if (hasOuterCorner(group, pos, Direction.WEST, Direction.SOUTH)) {
+					cornerPosts |= CORNER_SOUTH_WEST;
+				}
 			}
 		}
 
 		int meshX = Math.floorMod(pos.getX(), 3);
 		int meshZ = Math.floorMod(pos.getZ(), 3);
-		return new Indices(connected, frame, bottom, sides, openSides, meshX, meshZ);
+		return new Indices(connected, frame, bottom, sides, openSides, cornerPosts, meshX, meshZ);
 	}
 
 	/**
@@ -182,6 +210,18 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 		return world.getBlockState(neighbour.relative(face)).isAir();
 	}
 
+	/**
+	 * A block corner needs a door post only when it is an outer corner of the group shape:
+	 * both orthogonal neighbours belong to the group but the diagonal one does not. When the
+	 * diagonal is also in the group (2x2 square, T or cross junction) the four wells merge into
+	 * one opening, so no post may be drawn in the middle.
+	 */
+	private static boolean hasOuterCorner(Set<BlockPos> group, BlockPos pos, Direction sideA, Direction sideB) {
+		return group.contains(pos.relative(sideA))
+			&& group.contains(pos.relative(sideB))
+			&& !group.contains(pos.relative(sideA).relative(sideB));
+	}
+
 	@Override
 	public List<BakedQuad> getQuads(BlockState state, Direction side, RandomSource rand, ModelData data,
 		RenderType renderType) {
@@ -236,9 +276,12 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 					.getOpposite()
 					.get3DDataValue();
 				boolean open = (indices.openSides() & (1 << wallSide)) != 0;
-				// Each wall is split into three 2px / 12px / 2px segments. The two outer
-				// segments stay in place even when the wall opens, forming the door posts so no
-				// corner is left empty; only the middle 12px span disappears.
+				// Each wall is split into three 2px / 12px / 2px segments. Only the middle 12px
+				// span disappears when the wall opens; the outer 2px segments are the door posts
+				// of the two block corners they sit in. A post is kept only when that corner is
+				// a real 2x2 junction of the group (all four surrounding drains are linked into
+				// the same group). Otherwise the post would be stray material in a corner that
+				// is only partially open (straight run, L-shaped turn, diagonal group).
 				int[] vertexData = quad.getVertices();
 				float minU = Float.MAX_VALUE;
 				float maxU = -Float.MAX_VALUE;
@@ -252,8 +295,13 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 				float su1 = quad.getSprite()
 					.getU1();
 				float width = (su1 - su0) <= 0.0f ? 0.0f : (maxU - minU) / (su1 - su0);
-				if (open && width > 0.6f) {
-					continue;
+				if (open) {
+					if (width > 0.6f) {
+						continue;
+					}
+					if ((indices.cornerPosts() & cornerOfPost(wallSide, vertexData)) == 0) {
+						continue;
+					}
 				}
 				int index = (indices.sides() >> (wallSide * 2)) & 3;
 				// The well is seen from the inside, so its left/right seam tiles are mirrored.
@@ -307,6 +355,40 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 	}
 
 	/**
+	 * Maps a 2px door post segment to the block corner it belongs to.
+	 *
+	 * <p>{@code wallSide} is the direction the open wall faces. North/south walls run along X,
+	 * so their end segments sit in the west/east corners; east/west walls run along Z and their
+	 * ends sit in the north/south corners. Vertex positions are block-local (0..1).
+	 */
+	private static int cornerOfPost(int wallSide, int[] vertexData) {
+		float minX = Float.MAX_VALUE;
+		float maxX = -Float.MAX_VALUE;
+		float minZ = Float.MAX_VALUE;
+		float maxZ = -Float.MAX_VALUE;
+		for (int v = 0; v < 4; v++) {
+			float x = Float.intBitsToFloat(vertexData[v * 8]);
+			float z = Float.intBitsToFloat(vertexData[v * 8 + 2]);
+			minX = Math.min(minX, x);
+			maxX = Math.max(maxX, x);
+			minZ = Math.min(minZ, z);
+			maxZ = Math.max(maxZ, z);
+		}
+		boolean west = (minX + maxX) < 1.0f;
+		boolean north = (minZ + maxZ) < 1.0f;
+		if (wallSide == Direction.NORTH.get3DDataValue()) {
+			return west ? CORNER_NORTH_WEST : CORNER_NORTH_EAST;
+		}
+		if (wallSide == Direction.SOUTH.get3DDataValue()) {
+			return west ? CORNER_SOUTH_WEST : CORNER_SOUTH_EAST;
+		}
+		if (wallSide == Direction.WEST.get3DDataValue()) {
+			return north ? CORNER_NORTH_WEST : CORNER_SOUTH_WEST;
+		}
+		return north ? CORNER_NORTH_EAST : CORNER_SOUTH_EAST;
+	}
+
+	/**
 	 * Moves the sampled UVs into one tile of a sheet that is {@code uTiles} x {@code vTiles}
 	 * tiles large, keeping the original local position inside the tile.
 	 */
@@ -332,6 +414,7 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 		return copy;
 	}
 
-	private record Indices(boolean connected, int frame, int bottom, int sides, int openSides, int meshX, int meshZ) {
+	private record Indices(boolean connected, int frame, int bottom, int sides, int openSides, int cornerPosts,
+		int meshX, int meshZ) {
 	}
 }
