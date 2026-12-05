@@ -204,10 +204,11 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 		if (!group.contains(neighbour)) {
 			return false;
 		}
-		if (!(world.getBlockEntity(neighbour) instanceof ItemDrainBlockEntity)) {
-			return false;
-		}
-		return world.getBlockState(neighbour.relative(face)).isAir();
+		// Only the group shape decides where seams appear. Blocks placed next to the group
+		// (unlinked drains, basins, casings, ...) must never change the connected material of
+		// the drains that are already linked, so the neighbour's coplanar face is not tested
+		// for occlusion here.
+		return world.getBlockEntity(neighbour) instanceof ItemDrainBlockEntity;
 	}
 
 	/**
