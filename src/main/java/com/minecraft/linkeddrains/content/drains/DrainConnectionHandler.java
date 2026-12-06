@@ -249,30 +249,29 @@ public class DrainConnectionHandler {
         if (tanks.isEmpty() || capacity <= 0) {
             return;
         }
-        for (SmartFluidTank tank : tanks) {
-            tank.setFluid(FluidStack.EMPTY);
-        }
-        // Each fluid gets its proportional share of this side's capacity, filled in order.
+        // Assign the final contents directly instead of clearing every tank first: emptying and
+        // refilling makes the tank's lerped level chase 0 and then climb again, which shows up as
+        // the fluid surface rising from the bottom after a split.
         int free = capacity;
+        int tankIndex = 0;
         for (Map.Entry<Fluid, Integer> entry : amounts.entrySet()) {
             if (free <= 0) {
                 break;
             }
             int target = (int) Math.round((double) entry.getValue() * capacity / totalCapacity);
             target = Math.min(target, free);
-            int remaining = target;
-            for (SmartFluidTank tank : tanks) {
-                if (remaining <= 0) {
-                    break;
-                }
-                if (!tank.getFluid().isEmpty()) {
-                    continue;
-                }
-                int amount = Math.min(tank.getTankCapacity(0), remaining);
-                tank.setFluid(new FluidStack(entry.getKey(), amount));
-                remaining -= amount;
+            free -= target;
+            while (target > 0 && tankIndex < tanks.size()) {
+                SmartFluidTank tank = tanks.get(tankIndex);
+                int amount = Math.min(tank.getTankCapacity(0), target);
+                tank.setFluid(amount > 0 ? new FluidStack(entry.getKey(), amount) : FluidStack.EMPTY);
+                target -= amount;
+                tankIndex++;
             }
-            free -= target - remaining;
+        }
+        for (; tankIndex < tanks.size(); tankIndex++) {
+            tanks.get(tankIndex)
+                .setFluid(FluidStack.EMPTY);
         }
     }
 
