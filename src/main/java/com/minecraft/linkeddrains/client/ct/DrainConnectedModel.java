@@ -362,9 +362,10 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 				int index = indices.frame();
 				result.add(shift(quad, index % 8, index / 8, 8, 8));
 			} else if (sprite.equals(BOTTOM)) {
-				// The well floor is seen from the same direction as the top frame, so reuse the
-				// frame's mask; the DOWN context is rotated 90 degrees and would turn seams.
-				int index = indices.frame();
+				// Two different faces use this sheet: the well floor (up facing, reuses the frame
+				// mask) and the drain's own bottom (down facing, uses the DOWN context so its
+				// left/right axes match what the player sees from below).
+				int index = quad.getDirection() == Direction.DOWN ? indices.bottom() : indices.frame();
 				result.add(shift(quad, index % 8, index / 8, 8, 8));
 			} else {
 				int index = indices.meshX() + 3 * indices.meshZ();
