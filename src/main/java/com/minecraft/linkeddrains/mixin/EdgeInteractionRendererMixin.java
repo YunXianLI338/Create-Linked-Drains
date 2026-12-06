@@ -12,12 +12,13 @@ import com.simibubi.create.foundation.blockEntity.behaviour.edgeInteraction.Edge
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -63,21 +64,25 @@ public class EdgeInteractionRendererMixin {
             return tip;
 
         BlockPos pos = hit.getBlockPos();
-        boolean disconnect = false;
-        if (level.getBlockEntity(pos) instanceof ItemDrainBlockEntity drain) {
-            List<BlockPos> group = DrainConnectionHandler.getGroupPositions(drain);
-            for (net.minecraft.core.Direction direction : net.minecraft.core.Direction.Plane.HORIZONTAL) {
-                if (group.contains(pos.relative(direction))) {
-                    disconnect = true;
-                    break;
-                }
+        if (!(level.getBlockEntity(pos) instanceof ItemDrainBlockEntity drain))
+            return tip;
+
+        // Whether the edge being pointed at is already linked, mirroring Create's
+        // per-edge check (CrafterHelper.areCraftersConnected) instead of looking at
+        // any horizontal neighbour of the drain.
+        List<BlockPos> group = DrainConnectionHandler.getGroupPositions(drain);
+        Direction face = hit.getDirection();
+        Vec3 hitLocation = hit.getLocation();
+        Direction edge = null;
+        for (Direction direction : Direction.Plane.HORIZONTAL) {
+            if (direction.getAxis() == face.getAxis())
+                continue;
+            if (edgeBox(pos, direction).contains(hitLocation)) {
+                edge = direction;
+                break;
             }
         }
-        if (!disconnect && tip.size() > 1
-                && tip.get(1).getContents() instanceof TranslatableContents translatable
-                && "logistics.crafter.click_to_separate".equals(translatable.getKey())) {
-            disconnect = true;
-        }
+        boolean disconnect = edge != null && group.contains(pos.relative(edge));
 
         List<MutableComponent> replacement = new ArrayList<>(2);
         replacement.add(Component.translatable("linked_drains.tooltip.drain"));
@@ -85,5 +90,27 @@ public class EdgeInteractionRendererMixin {
                 ? "linked_drains.tooltip.click_to_disconnect"
                 : "linked_drains.tooltip.click_to_connect"));
         return replacement;
+    }
+
+    /**
+     * Same edge strip as Create's EdgeInteractionHandler#getBB, used to find which
+     * horizontal edge of the block the cursor is actually on.
+     */
+    private static AABB edgeBox(BlockPos pos, Direction direction) {
+        AABB bb = new AABB(pos);
+        var vec = direction.getNormal();
+        int x = vec.getX();
+        int y = vec.getY();
+        int z = vec.getZ();
+        double margin = 10 / 16d;
+        double absX = Math.abs(x) * margin;
+        double absY = Math.abs(y) * margin;
+        double absZ = Math.abs(z) * margin;
+
+        bb = bb.contract(absX, absY, absZ);
+        bb = bb.move(absX / 2d, absY / 2d, absZ / 2d);
+        bb = bb.move(x / 2d, y / 2d, z / 2d);
+        bb = bb.inflate(1 / 256f);
+        return bb;
     }
 }

@@ -201,14 +201,13 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 	private static boolean hasVisibleCoplanarFace(BlockAndTintGetter world, BlockPos pos, Set<BlockPos> group,
 		Direction face, Direction side) {
 		BlockPos neighbour = pos.relative(side);
-		if (!group.contains(neighbour)) {
+		if (!group.contains(neighbour) || !(world.getBlockEntity(neighbour) instanceof ItemDrainBlockEntity)) {
 			return false;
 		}
-		// Only the group shape decides where seams appear. Blocks placed next to the group
-		// (unlinked drains, basins, casings, ...) must never change the connected material of
-		// the drains that are already linked, so the neighbour's coplanar face is not tested
-		// for occlusion here.
-		return world.getBlockEntity(neighbour) instanceof ItemDrainBlockEntity;
+		// A seam shows where the neighbouring drain's own coplanar face ends (that drain has no
+		// linked neighbour in this direction). Inner corners therefore keep their material while
+		// straight runs stay continuous.
+		return !group.contains(neighbour.relative(face));
 	}
 
 	/**
@@ -277,34 +276,55 @@ public class DrainConnectedModel extends BakedModelWrapperWithData {
 					.getOpposite()
 					.get3DDataValue();
 				boolean open = (indices.openSides() & (1 << wallSide)) != 0;
-				// Each wall is split into three 2px / 12px / 2px segments. Only the middle 12px
-				// span disappears when the wall opens; the outer 2px segments are the door posts
-				// of the two block corners they sit in. A post is kept only when that corner is
-				// a real 2x2 junction of the group (all four surrounding drains are linked into
-				// the same group). Otherwise the post would be stray material in a corner that
-				// is only partially open (straight run, L-shaped turn, diagonal group).
 				int[] vertexData = quad.getVertices();
-				float minU = Float.MAX_VALUE;
-				float maxU = -Float.MAX_VALUE;
+				float minX = Float.MAX_VALUE;
+				float maxX = -Float.MAX_VALUE;
+				float minZ = Float.MAX_VALUE;
+				float maxZ = -Float.MAX_VALUE;
 				for (int v = 0; v < 4; v++) {
-					float u = Float.intBitsToFloat(vertexData[v * 8 + 4]);
-					minU = Math.min(minU, u);
-					maxU = Math.max(maxU, u);
+					float x = Float.intBitsToFloat(vertexData[v * 8]);
+					float z = Float.intBitsToFloat(vertexData[v * 8 + 2]);
+					minX = Math.min(minX, x);
+					maxX = Math.max(maxX, x);
+					minZ = Math.min(minZ, z);
+					maxZ = Math.max(maxZ, z);
 				}
-				float su0 = quad.getSprite()
-					.getU0();
-				float su1 = quad.getSprite()
-					.getU1();
-				float width = (su1 - su0) <= 0.0f ? 0.0f : (maxU - minU) / (su1 - su0);
+				// Each wall is split into three 2px / 12px / 2px segments. The 12px middle span
+				// disappears when the wall opens. The 2px end segments of an open wall are door
+				// posts and only stay in a real corner of the group. The 2px end segments of a
+				// closed wall are the bridges between two walls: where the wall runs into a
+				// linked neighbour they use the tile that has that side connected, so the two
+				// connection textures meet smoothly inside the seam.
+				boolean horizontalWall = wallSide == Direction.NORTH.get3DDataValue()
+					|| wallSide == Direction.SOUTH.get3DDataValue();
+				float along = horizontalWall ? maxX - minX : maxZ - minZ;
+				boolean endSegment = along < 0.2f;
+				int index = (indices.sides() >> (wallSide * 2)) & 3;
 				if (open) {
-					if (width > 0.6f) {
+					if (!endSegment) {
 						continue;
 					}
 					if ((indices.cornerPosts() & cornerOfPost(wallSide, vertexData)) == 0) {
 						continue;
 					}
+				} else if (endSegment) {
+					boolean atStart = horizontalWall ? minX < 0.5f : minZ < 0.5f;
+					int alongSide = horizontalWall
+						? (atStart ? Direction.WEST.get3DDataValue() : Direction.EAST.get3DDataValue())
+						: (atStart ? Direction.NORTH.get3DDataValue() : Direction.SOUTH.get3DDataValue());
+					if ((indices.openSides() & (1 << alongSide)) != 0) {
+						// Geometry start is the face's right side, geometry end is its left side.
+						boolean junctionConnected = true;
+						boolean left = index == 2 || index == 3;
+						boolean right = index == 2 || index == 1;
+						if (atStart) {
+							right = junctionConnected;
+						} else {
+							left = junctionConnected;
+						}
+						index = left && right ? 2 : left ? 3 : right ? 1 : 0;
+					}
 				}
-				int index = (indices.sides() >> (wallSide * 2)) & 3;
 				// The well is seen from the inside, so its left/right seam tiles are mirrored.
 				if (index == 1) {
 					index = 3;

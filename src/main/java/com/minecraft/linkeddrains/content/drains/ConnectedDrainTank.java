@@ -90,7 +90,8 @@ public class ConnectedDrainTank implements IFluidHandler {
 
     @Override
     public boolean isFluidValid(int tank, FluidStack stack) {
-        return true;
+        FluidStack current = getFluidInTank(0);
+        return current.isEmpty() || current.getFluid() == stack.getFluid();
     }
 
     @Override
@@ -98,6 +99,12 @@ public class ConnectedDrainTank implements IFluidHandler {
         // Mirrors SmartFluidTankBehaviour.InternalFluidHandler: external insertion stays disabled
         // unless the queried block entity is temporarily allowing it (item emptying on that block).
         if (!tankAccess.linkeddrains$isInsertionAllowed()) {
+            return 0;
+        }
+        // The group behaves as one tank: a different fluid must not slip into members that happen
+        // to be empty, otherwise a later split would void or duplicate one of the fluids.
+        FluidStack current = getFluidInTank(0);
+        if (!current.isEmpty() && current.getFluid() != resource.getFluid()) {
             return 0;
         }
         int filled = 0;

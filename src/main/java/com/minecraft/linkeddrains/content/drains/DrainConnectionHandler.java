@@ -2,8 +2,10 @@ package com.minecraft.linkeddrains.content.drains;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -15,6 +17,7 @@ import net.createmod.catnip.data.Iterate;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.material.Fluid;
 import net.neoforged.neoforge.fluids.FluidStack;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler;
 import net.neoforged.neoforge.fluids.capability.IFluidHandler.FluidAction;
@@ -64,9 +67,10 @@ public class DrainConnectionHandler {
                 positions.add(controllerPos1.offset(offset));
             }
 
-            // Fluid to keep the level constant across both new groups after the split.
-            FluidStack parentFluid = getGroupFluid(world, new ArrayList<>(positions));
-            int parentAmount = 0;
+            // Fluid to keep the level constant across both new groups after the split. Amounts are
+            // tracked per fluid so a group holding more than one fluid can never duplicate or void
+            // liquid while splitting.
+            Map<Fluid, Integer> parentFluids = new LinkedHashMap<>();
             int parentCapacity = 0;
             for (BlockPos memberPos : positions) {
                 if (!(world.getBlockEntity(memberPos) instanceof ItemDrainBlockEntity member)) {
@@ -79,9 +83,8 @@ public class DrainConnectionHandler {
                 SmartFluidTank primary = memberTank.getPrimaryHandler();
                 parentCapacity += primary.getTankCapacity(0);
                 FluidStack memberFluid = primary.getFluid();
-                if (!memberFluid.isEmpty() && !parentFluid.isEmpty()
-                        && memberFluid.getFluid() == parentFluid.getFluid()) {
-                    parentAmount += memberFluid.getAmount();
+                if (!memberFluid.isEmpty()) {
+                    parentFluids.merge(memberFluid.getFluid(), memberFluid.getAmount(), Integer::sum);
                 }
             }
 
@@ -105,8 +108,8 @@ public class DrainConnectionHandler {
             initAndAddAll(world, drain1, positions);
             initAndAddAll(world, drain2, splitGroup);
 
-            distributeFluid(world, drain1, parentFluid, parentAmount, parentCapacity);
-            distributeFluid(world, drain2, parentFluid, parentAmount, parentCapacity);
+            distributeFluids(world, drain1, parentFluids, parentCapacity);
+            distributeFluids(world, drain2, parentFluids, parentCapacity);
 
             connectivityChanged(drain1);
             connectivityChanged(drain2);
@@ -224,9 +227,9 @@ public class DrainConnectionHandler {
      * Pours the parent group's fluid into one side of a split, scaled by that side's capacity so
      * the fluid level stays the same on both sides.
      */
-    private static void distributeFluid(Level world, ItemDrainBlockEntity controller, FluidStack fluid,
-            int totalAmount, int totalCapacity) {
-        if (fluid.isEmpty() || totalAmount <= 0 || totalCapacity <= 0) {
+    private static void distributeFluids(Level world, ItemDrainBlockEntity controller,
+            Map<Fluid, Integer> amounts, int totalCapacity) {
+        if (amounts.isEmpty() || totalCapacity <= 0) {
             return;
         }
         List<SmartFluidTank> tanks = new ArrayList<>();
@@ -246,19 +249,30 @@ public class DrainConnectionHandler {
         if (tanks.isEmpty() || capacity <= 0) {
             return;
         }
-        int target = (int) Math.round((double) totalAmount * capacity / totalCapacity);
-        target = Math.min(target, capacity);
         for (SmartFluidTank tank : tanks) {
             tank.setFluid(FluidStack.EMPTY);
         }
-        int remaining = target;
-        for (SmartFluidTank tank : tanks) {
-            if (remaining <= 0) {
+        // Each fluid gets its proportional share of this side's capacity, filled in order.
+        int free = capacity;
+        for (Map.Entry<Fluid, Integer> entry : amounts.entrySet()) {
+            if (free <= 0) {
                 break;
             }
-            int amount = Math.min(tank.getTankCapacity(0), remaining);
-            tank.setFluid(new FluidStack(fluid.getFluid(), amount));
-            remaining -= amount;
+            int target = (int) Math.round((double) entry.getValue() * capacity / totalCapacity);
+            target = Math.min(target, free);
+            int remaining = target;
+            for (SmartFluidTank tank : tanks) {
+                if (remaining <= 0) {
+                    break;
+                }
+                if (!tank.getFluid().isEmpty()) {
+                    continue;
+                }
+                int amount = Math.min(tank.getTankCapacity(0), remaining);
+                tank.setFluid(new FluidStack(entry.getKey(), amount));
+                remaining -= amount;
+            }
+            free -= target - remaining;
         }
     }
 
