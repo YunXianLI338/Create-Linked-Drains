@@ -4,6 +4,10 @@
 
 [中文](README.md)
 
+## Summary
+
+Create: Linked Drains is a small Create addon for Minecraft 1.21.1. Wrench-link adjacent Item Drains and the group behaves as a single fluid container — shared capacity, a continuous fluid surface, connected textures and one goggle readout.
+
 ## Introduction
 
 **Create: Linked Drains** is an addon for Create. It lets vanilla Item Drains link to each other like machines: once adjacent drains are connected with a wrench, they share a single fluid container, and their fluid surface, connected textures and goggle readouts are all handled per group.
